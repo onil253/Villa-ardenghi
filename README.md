@@ -2,9 +2,9 @@
 
 Giallo da tavolo a deduzione sociale per 4–10 adulti, 90–100 minuti. Uno degli ospiti è l'assassino: gli altri devono scoprire chi, arma, orario, luogo e movente, con un solo tentativo.
 
-- **Gioca**: https://onil253.github.io/villa-ardenghi
-- **Versione con un solo telefono**: https://onil253.github.io/villa-ardenghi/un-telefono/
-- **Prova su un solo computer** (ogni scheda del browser è un telefono, nessun database): https://onil253.github.io/villa-ardenghi/?prova
+- **Gioca**: https://onil253.github.io/Villa-ardenghi
+- **Versione con un solo telefono**: https://onil253.github.io/Villa-ardenghi/un-telefono/
+- **Prova su un solo computer** (ogni scheda del browser è un telefono, nessun database): https://onil253.github.io/Villa-ardenghi/?prova
 
 ## Come si gioca
 1. Chi ospita la serata apre il sito e tocca **Crea una stanza**. Compare un codice di 4 lettere con il QR code.
