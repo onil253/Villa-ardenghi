@@ -21,14 +21,15 @@ export async function start(connect) {
   if (saved) return enter(saved);
   home();
 }
-function safeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-function safeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+function safeGet(k) { if (PROVA) k += "-prova"; try { return localStorage.getItem(k); } catch (e) { return null; } }
+function safeSet(k, v) { if (PROVA) k += "-prova"; try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
 
 function home(msg) {
   pub = null; priv = null; code = null;
   app.innerHTML = `${HERO}<h1>Villa Ardenghi, 1936</h1>
   <p>Il commendatore Ettore Ardenghi è morto durante la sua cena di compleanno. Uno degli ospiti è l'assassino, e siede al vostro tavolo.</p>
   <p class="mu sm">4–10 giocatori adulti · 90–100 minuti · un telefono a testa</p>
+  ${PROVA ? `<div class="prova"><p style="margin:0"><b>Modalità prova attiva.</b> Crea una stanza: dentro potrai aggiungere giocatori di prova e cambiare giocatore con un tocco dalla barra dorata in alto.</p></div>` : `<p class="sm mu">Vuoi provare il gioco da solo con un telefono? <a href="?prova" style="color:var(--ac)">Apri la modalità prova</a></p>`}
   ${msg ? `<div class="card sm" style="border-color:var(--no)"><p style="margin:0">${esc(msg)}</p></div>` : ""}
   <button class="b" data-a="create">Crea una stanza</button>
   <div class="card"><label class="f" for="codeIn" style="margin-top:0">Hai un codice stanza?</label>
