@@ -8,6 +8,7 @@ const app = $("app");
 let DB = null, me = null, code = null, isHost = false;
 let pub = null, priv = null, tab = "gioco", seenFlash = null, showSheet = false, lobbyPick = null, lobbyName = "", busy = false;
 let host = null; // stato completo, solo sul telefono host
+const PROVA = new URLSearchParams(location.search).has("prova");
 
 // ---------------- avvio ----------------
 export async function start(connect) {
@@ -52,16 +53,16 @@ async function enter(c) {
   if (!meta) { safeSet("va-room", null); return home(`La stanza ${c} non esiste.`); }
   code = c; isHost = meta.host === me; safeSet("va-room", c);
   { const u = new URL(location.href); u.searchParams.set("r", c); history.replaceState(null, "", u); }
-  if (isHost) await startHost();
+  if (isHost || PROVA) await startHost(meta.host);
   DB.watch(`rooms/${c}/pub`, v => { pub = v ? normalize({ pub: v }).pub : null; render(); });
   DB.watch(`rooms/${c}/priv/${me}`, v => { priv = v; render(); });
   setInterval(tick, 1000);
 }
 
 // ---------------- host: elabora le azioni ----------------
-async function startHost() {
+async function startHost(hostUid) {
   host = blank();
-  host.host = me;
+  host.host = hostUid || me;
   host.pub = (await DB.get(`rooms/${code}/pub`)) || host.pub;
   host.sec = (await DB.get(`rooms/${code}/sec`)) || {};
   normalize(host);
@@ -96,9 +97,9 @@ function flattenPriv(ups) {
   return out;
 }
 
-function send(t, extra) {
+function send(t, extra, asUid) {
   if (!code) return;
-  DB.push(`rooms/${code}/act`, Object.assign({ uid: me, t, at: DB.now() }, extra || {}));
+  DB.push(`rooms/${code}/act`, Object.assign({ uid: asUid || me, t, at: DB.now() }, extra || {}));
 }
 
 // ---------------- dati derivati ----------------
@@ -114,9 +115,9 @@ function render() {
   const keep = document.activeElement && document.activeElement.id ? document.activeElement.id : null;
   const vals = {}; document.querySelectorAll("input[id],select[id]").forEach(el => vals[el.id] = el.value);
   if (!pub) { app.innerHTML = `<p class="mu" style="padding-top:30vh;text-align:center">Caricamento della stanza ${esc(code)}…</p>`; return; }
-  if (pub.phase === "lobby") app.innerHTML = lobby();
-  else if (myIdx() < 0) app.innerHTML = top() + `<div class="card"><h2>Partita in corso</h2><p>Questa stanza ha già iniziato senza di te.</p><button class="b" data-a="exit">Esci</button></div>`;
-  else app.innerHTML = top() + body() + nav();
+  if (pub.phase === "lobby") app.innerHTML = provaBar() + lobby();
+  else if (myIdx() < 0 && !PROVA) app.innerHTML = top() + `<div class="card"><h2>Partita in corso</h2><p>Questa stanza ha già iniziato senza di te.</p><button class="b" data-a="exit">Esci</button></div>`;
+  else app.innerHTML = provaBar() + top() + body() + nav();
   for (const [id, v] of Object.entries(vals)) { const el = $(id); if (el && v !== "" && (el.tagName === "INPUT" || [...el.options].some(o => o.value === v))) el.value = v; }
   if (keep && $(keep)) $(keep).focus();
   showFlash();
@@ -140,6 +141,23 @@ function body() {
   return game();
 }
 
+// ---------- modalità prova: un solo telefono, tutti i giocatori ----------
+function whoActs() {
+  if (!pub || !pub.players) return null;
+  const ph = pub.phase;
+  if (ph === "puzzle" && pub.ans) return pub.ans.who;
+  if (ph === "mission") return pub.killer;
+  if (ph === "story" || ph === "shown" || ph === "final") return pub.nar;
+  return null;
+}
+function provaBar() {
+  if (!PROVA) return "";
+  const list = pub.phase === "lobby" ? (pub.lobby || []) : (pub.players || []);
+  const w = whoActs(), wu = w != null ? pub.players[w].uid : null;
+  const btns = list.map(p => `<button class="pb" data-a="as" data-i="${esc(p.uid)}" aria-pressed="${p.uid === me}">${esc(p.name)}${p.uid === wu ? " ●" : ""}</button>`).join("");
+  return `<div class="prova"><p style="margin:0 0 6px"><b>Modalità prova</b> · giochi come <b>${esc((list.find(p => p.uid === me) || { name: "nessuno" }).name)}</b>${wu && wu !== me ? ` · tocca a <button class="pb" data-a="as" data-i="${esc(wu)}">${esc(pub.players[w].name)} ●</button>` : ""}</p><div class="pbs">${btns}</div></div>`;
+}
+
 // ---------- lobby ----------
 function lobby() {
   const L = pub.lobby || [], mine = L.find(p => p.uid === me), taken = new Map(L.map(p => [p.c, p]));
@@ -149,7 +167,7 @@ function lobby() {
   try { if (window.qrcode) { const q = window.qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } } catch (e) {}
   const list = L.map((p, i) => `<div class="card" style="padding:10px 12px;display:flex;align-items:center;gap:8px">
     <span class="num">${i + 1}</span><span style="flex:1;min-width:0"><b>${esc(p.name)}</b><br><span class="sm mu">${esc(CH[p.c].m)}${pub.nar === p.uid ? " · narratore" : ""}${p.uid === me ? " · tu" : ""}</span></span>
-    ${isHost ? `<button class="mini" data-a="mv" data-i="${i}" data-d="-1" aria-label="Su" ${i === 0 ? "disabled" : ""}>↑</button><button class="mini" data-a="mv" data-i="${i}" data-d="1" aria-label="Giù" ${i === L.length - 1 ? "disabled" : ""}>↓</button><button class="pill" style="min-height:44px" data-a="nar" data-i="${esc(p.uid)}" aria-pressed="${pub.nar === p.uid}">Narr.</button>` : ""}</div>`).join("");
+    ${(isHost || PROVA) ? `<button class="mini" data-a="mv" data-i="${i}" data-d="-1" aria-label="Su" ${i === 0 ? "disabled" : ""}>↑</button><button class="mini" data-a="mv" data-i="${i}" data-d="1" aria-label="Giù" ${i === L.length - 1 ? "disabled" : ""}>↓</button><button class="pill" style="min-height:44px" data-a="nar" data-i="${esc(p.uid)}" aria-pressed="${pub.nar === p.uid}">Narr.</button>` : ""}</div>`).join("");
   return `<div class="top"><div><strong>Villa Ardenghi</strong><br>Stanza in preparazione</div><button data-a="menu">Esci</button></div>
   <div class="card" style="text-align:center"><p class="mu sm" style="margin:0">Codice stanza</p><p style="font-family:Limelight,Georgia,serif;font-size:48px;letter-spacing:.15em;margin:4px 0;color:var(--ac)">${esc(code)}</p>
   ${qr ? `<div style="width:170px;margin:8px auto;background:#fff;padding:6px;border-radius:8px">${qr}</div>` : ""}<p class="sm mu" style="margin:0;word-break:break-all">${esc(url)}</p></div>
@@ -158,9 +176,10 @@ function lobby() {
   <div class="pick">${CH.map((c, i) => { const t = taken.get(i), dis = t && t.uid !== me; return `<button data-a="pickc" data-i="${i}" aria-pressed="${lobbyPick === i}" ${dis ? "disabled" : ""}><span class="por">${portrait(i)}</span><b>${esc(c.m)}</b><span class="sm mu">${dis ? esc(t.name) : AB[c.ab].n}</span></button>`; }).join("")}</div>
   ${lobbyPick != null ? `<div class="card sm"><p style="margin:0"><b>${esc(CH[lobbyPick].n)}</b>, ${CH[lobbyPick].a} anni. ${esc(CH[lobbyPick].r)}</p><p style="margin:6px 0 0"><b>Abilità · ${AB[CH[lobbyPick].ab].n}:</b> ${AB[CH[lobbyPick].ab].d}</p></div>` : ""}
   <button class="b" data-a="joinc" ${lobbyPick == null ? "disabled" : ""}>${mine ? "Aggiorna" : "Entra nella villa"}</button>
-  <h2>Al tavolo (${L.length})</h2><p class="sm mu">${isHost ? "L'ordine è quello dei turni: sistemalo con le frecce, poi scegli il narratore." : "Chi ha creato la stanza sistema l'ordine e sceglie il narratore."}</p>
+  <h2>Al tavolo (${L.length})</h2><p class="sm mu">${(isHost || PROVA) ? "L'ordine è quello dei turni: sistemalo con le frecce, poi scegli il narratore." : "Chi ha creato la stanza sistema l'ordine e sceglie il narratore."}</p>
   ${list || `<p class="mu">Ancora nessuno.</p>`}
-  ${isHost ? `<button class="b" data-a="start" ${L.length >= 4 && L.length <= 10 ? "" : "disabled"}>Inizia la partita</button>${L.length < 4 ? `<p class="sm mu" style="text-align:center">Servono almeno 4 giocatori.</p>` : ""}
+  ${PROVA ? `<button class="b g" data-a="fake" ${L.length >= 10 ? "disabled" : ""}>Aggiungi un giocatore di prova</button>` : ""}
+  ${(isHost || PROVA) ? `<button class="b" data-a="start" ${L.length >= 4 && L.length <= 10 ? "" : "disabled"}>Inizia la partita</button>${L.length < 4 ? `<p class="sm mu" style="text-align:center">Servono almeno 4 giocatori.</p>` : ""}
   <p class="sm mu">Tieni questo telefono acceso e con l'app aperta per tutta la partita: è lui a custodire la soluzione.</p>` : ""}`;
 }
 
@@ -310,15 +329,23 @@ function tick() {
 // ---------------- azioni ----------------
 const A = {
   create: () => createRoom(),
+  as: b => { try { sessionStorage.setItem("va-uid", b.dataset.i); } catch (e) {} showSheet = false; location.reload(); },
+  fake: () => {
+    const L = pub.lobby || [], used = new Set(L.map(p => p.c)), free = CH.map((c, i) => i).filter(i => !used.has(i));
+    if (!free.length) return;
+    const c = free[Math.floor(Math.random() * free.length)], names = ["Anna", "Luca", "Sara", "Marco", "Giulia", "Pietro", "Elena", "Davide", "Chiara", "Franco"];
+    const nm = names.find(n => !L.some(p => p.name === n)) || "Ospite";
+    send("join", { c, name: nm }, "prova" + Math.random().toString(36).slice(2, 8));
+  },
   join: () => { const v = ($("codeIn").value || "").trim().toUpperCase(); if (v.length === 4) enter(v); },
   menu: () => { if (confirmExit()) { safeSet("va-room", null); location.href = homeURL(); } },
   exit: () => { safeSet("va-room", null); location.href = homeURL(); },
   tab: b => { tab = b.dataset.i; render(); window.scrollTo(0, 0); },
   pickc: b => { lobbyName = ($("nameIn") || {}).value || lobbyName; lobbyPick = +b.dataset.i; render(); },
   joinc: () => { const nm = ($("nameIn") || {}).value || ""; lobbyName = nm; send("join", { c: lobbyPick, name: nm }); },
-  mv: b => send("move", { i: +b.dataset.i, d: +b.dataset.d }),
-  nar: b => send("setNar", { nar: b.dataset.i }),
-  start: () => send("start"),
+  mv: b => send("move", { i: +b.dataset.i, d: +b.dataset.d }, PROVA ? host.host : null),
+  nar: b => send("setNar", { nar: b.dataset.i }, PROVA ? host.host : null),
+  start: () => send("start", {}, PROVA ? host.host : null),
   sheetShow: () => { showSheet = true; render(); },
   sheetHide: () => { showSheet = false; render(); },
   storyNext: () => send("storyNext"),
